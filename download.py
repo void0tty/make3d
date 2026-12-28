@@ -22,7 +22,27 @@ def listing():
             time.sleep(20)
 
 
+def cutout():
+    """The background remover, for Windows only; Macs have one built in."""
+    from cutout import MODEL
+    url = f"https://github.com/danielgatis/rembg/releases/download/v0.0.0/{MODEL.name}"
+    good = "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333"
+    MODEL.parent.mkdir(parents=True, exist_ok=True)
+    part = MODEL.with_suffix(".part")
+    while not MODEL.exists():
+        if subprocess.run(["curl", "-fL", "-sS", "-C", "-", "--connect-timeout", "30", "-o", str(part), url]).returncode:
+            time.sleep(10)
+            continue
+        if hashlib.sha256(part.read_bytes()).hexdigest() == good:
+            part.rename(MODEL)
+        else:
+            part.unlink()
+    print("background remover: verified", flush=True)
+
+
 def main():
+    if "--cutout" in sys.argv:
+        return cutout()
     DEST.mkdir(parents=True, exist_ok=True)
     revision, files = listing()
     names = [f"{n}.safetensors" for n in ORDER]

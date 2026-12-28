@@ -1,0 +1,33 @@
+name: Windows setup
+on:
+  push:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Run setup.cmd without the big models
+        shell: cmd
+        run: setup.cmd -Code
+      - name: Use the processor, there is no graphics card here
+        shell: pwsh
+        run: |
+          foreach ($p in ".venv", "detail\.venv") {
+            uv pip uninstall --python "$p\Scripts\python.exe" mlx-cuda-12
+            uv pip install --python "$p\Scripts\python.exe" --reinstall-package mlx mlx==0.33.0 mlx-cpu==0.33.0
+          }
+      - name: Checks
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          .venv\Scripts\python.exe download.py --cutout; if ($LASTEXITCODE) { exit 1 }
+          .venv\Scripts\python.exe ci\check_windows.py; if ($LASTEXITCODE) { exit 1 }
+          detail\.venv\Scripts\python.exe ci\check_windows.py --detail; if ($LASTEXITCODE) { exit 1 }
+          cmd /c "make3d.cmd --help"; if ($LASTEXITCODE) { exit 1 }

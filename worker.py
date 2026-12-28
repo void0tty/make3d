@@ -21,14 +21,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
+from places import MAC, ROOT, blender, python, swap
 from score import score
 
-ROOT = Path(__file__).resolve().parent
 WEIGHTS = ROOT / "weights" / "hunyuan3d-2.1-mlx"
 ENGINE = ROOT / "engine"
 DETAIL_WEIGHTS = ROOT / "weights" / "direct3d-v3-1.1-mlx"
 DETAIL_ENCODER = ROOT / "weights" / "dinov3-vith16plus"
-BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
+BLENDER = blender()
 
 
 class Job:
@@ -40,13 +40,13 @@ class Job:
         self.state.update(values)
         tmp = self.dir / "status.json.tmp"
         tmp.write_text(json.dumps(self.state))
-        os.replace(tmp, self.dir / "status.json")
+        swap(tmp, self.dir / "status.json")
         print(f"[{time.strftime('%H:%M:%S')}] {self.state['progress']:.0%} {self.state['message']}", flush=True)
 
     def preview(self, mesh):
         tmp = self.dir / "preview.tmp.npz"
         np.savez(tmp, v=np.asarray(mesh.vertices, np.float32), f=np.asarray(mesh.faces, np.int32))
-        os.replace(tmp, self.dir / "preview.npz")
+        swap(tmp, self.dir / "preview.npz")
         self.state["preview"] += 1
 
 
@@ -54,6 +54,9 @@ class Job:
 
 def cut_out(image):
     """Foreground mask from macOS Vision (same engine as Photos' "lift subject")."""
+    if not MAC:
+        from cutout import mask
+        return mask(image)
     import Quartz
     import Vision
     from Foundation import NSData
@@ -213,7 +216,7 @@ def carve(job, shape_path, sizes, span, view):
         start = span[0] + n * part
         out = job.dir / f"sculpt_{size}.glb"
         job.update(stage="detail", progress=start, message=f"Studying the picture for fine detail ({size})")
-        command = [ROOT / "detail/.venv/bin/python", "-u", ROOT / "refine.py", "--mlx-home", ROOT / "detail",
+        command = [python(ROOT / "detail/.venv"), "-u", ROOT / "refine.py", "--mlx-home", ROOT / "detail",
                    "--model-dir", DETAIL_WEIGHTS, "--encoder-dir", DETAIL_ENCODER,
                    "--image", job.dir / "subject.png", "--mesh", source, "--res", size,
                    "--window-size", 0 if size == 512 else 32, "--bf16-rope",
@@ -221,7 +224,7 @@ def carve(job, shape_path, sizes, span, view):
                    "--steps", 15,
                    # Unseen sides keep the first shape's detail; seen ones keep it long enough to stay smooth.
                    "--hold", 0.7, "--hold-front", 0.5, "--view", *view, "--out", out]
-        child = subprocess.Popen([str(c) for c in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        child = subprocess.Popen([str(c) for c in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         try:
             for line in child.stdout:
                 print(line, end="", flush=True)
@@ -270,7 +273,7 @@ def press_detail(job):
                            str(job.dir / "sculpt.glb"), str(out)], capture_output=True, text=True)
     if done.returncode or not out.exists():
         raise RuntimeError("baking failed: " + (done.stdout + done.stderr)[-1500:])
-    os.replace(out, job.dir / "model.glb")
+    swap(out, job.dir / "model.glb")
 
 
 # ---------------------------------------------------------------- colour
@@ -315,7 +318,7 @@ def make_texture(job, shape_path, image, views, faces, span=(0.52, 0.94)):
     glb = out.with_suffix(".glb")
     if not glb.exists():  # the engine's exporter hides its errors
         raise RuntimeError("Texturing finished but the GLB could not be written")
-    os.replace(glb, job.dir / "model.glb")
+    swap(glb, job.dir / "model.glb")
 
 
 def photo_colour(job, source):
@@ -331,8 +334,8 @@ def photo_colour(job, source):
             raise RuntimeError("the photo could not be matched, keeping the painted colours")
         if not out.exists():  # nobody in the picture
             return
-        os.replace(job.dir / "model.glb", job.dir / "model_painted.glb")
-        os.replace(out, job.dir / "model.glb")
+        swap(job.dir / "model.glb", job.dir / "model_painted.glb")
+        swap(out, job.dir / "model.glb")
     finally:
         large.unlink(missing_ok=True)
 
@@ -385,7 +388,7 @@ def main():
                 job.update(message="Fine detail failed, keeping the first shape")
 
         if args.no_color:
-            os.replace(shape, job.dir / "model.glb")
+            swap(shape, job.dir / "model.glb")
         else:
             del mesh
             make_texture(job, shape, image, 6, 40000 if args.fast else 80000,
@@ -395,7 +398,7 @@ def main():
                     press_detail(job)
                 except Exception:
                     traceback.print_exc()
-            if not args.no_photo:
+            if MAC and not args.no_photo:  # finding the face needs Apple Vision
                 try:
                     photo_colour(job, args.image)
                 except Exception:

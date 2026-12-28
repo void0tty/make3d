@@ -175,6 +175,16 @@ def show_result():
 
 
 def worker_alive():
+    if sys.platform == "win32":  # os.kill would really kill it there
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel.OpenProcess(0x00100000, False, WORKER)  # SYNCHRONIZE
+        if not handle:
+            return False
+        waiting = kernel.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0x102  # still running
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+        return waiting
     try:
         os.kill(WORKER, 0)
         return True
@@ -187,7 +197,7 @@ def worker_alive():
 def poll():
     try:
         state.update(json.loads((JOB / "status.json").read_text()))
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
         pass
     if state["stage"] == "shape" and not shown["preview"] and not state["preview"] \
             and "Picture" not in bpy.data.objects:

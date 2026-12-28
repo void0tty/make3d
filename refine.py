@@ -23,6 +23,8 @@ from pathlib import Path
 import mlx.core as mx
 import numpy as np
 
+from places import swap
+
 
 def _load_direct3d(mlx_home: Path | None):
     if mlx_home is not None and mlx_home.is_dir():
@@ -33,7 +35,11 @@ def _load_direct3d(mlx_home: Path | None):
     from direct3d.utils.image_mlx import prepare_image
     from direct3d.utils.mesh_mlx import export_mesh, load_coarse
     from direct3d.utils.sparse_mc_mlx import sparse_mc_infer
-    from direct3d.utils.voxelization_mlx import mesh_patches
+    from direct3d.utils import voxelization_mlx
+    if not mx.metal.is_available():
+        from voxel import voxelize
+        voxelization_mlx.cudavoxelize_voxelize = voxelize
+    mesh_patches = voxelization_mlx.mesh_patches
 
     return {
         "calc_window_partition": calc_window_partition,
@@ -366,7 +372,6 @@ def mesh_field(verts, faces, coords, res, patch, view):
 
 def write_preview(folder, sdf, coords, res, patch, threshold, verts):
     """The current guess as it is, only with fewer triangles, in the input mesh's own position."""
-    import os
     from scipy.ndimage import binary_dilation, find_objects, label
     from skimage.measure import marching_cubes
 
@@ -404,7 +409,7 @@ def write_preview(folder, sdf, coords, res, patch, threshold, verts):
     f = f if np.einsum("ij,ij->", v[f[:, 0]], np.cross(v[f[:, 1]], v[f[:, 2]])) > 0 else f[:, ::-1]
     tmp = folder / "preview.tmp.npz"
     np.savez(tmp, v=np.asarray(v, np.float32), f=np.asarray(f, np.int32))
-    os.replace(tmp, folder / "preview.npz")
+    swap(tmp, folder / "preview.npz")
     print("[preview]", flush=True)
 
 
