@@ -1,0 +1,98 @@
+#!/bin/zsh
+# make3d: one picture in, a 3D object in a live Blender window out.
+emulate -L zsh
+setopt no_unset pipe_fail
+ROOT=${0:A:h}
+PY=$ROOT/.venv/bin/python
+WEIGHTS=$ROOT/weights/hunyuan3d-2.1-mlx
+OUT=${MAKE3D_OUT:-$HOME/make3d}
+BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
+
+usage() {
+  cat <<'END'
+make3d [picture] [--fast | --ultra] [--best N] [--no-color] [--no-detail] [--no-photo] [--seed N]
+
+  no picture   opens a file picker
+  (nothing)    fine detail and colour, about 22 minutes
+  --fast       less detail, about 12 minutes
+  --ultra      the finest detail there is, much slower
+  --no-detail  skip the fine detail step
+  --no-color   shape only
+  --no-photo   for people: keep the painted face instead of the one in the photo
+  --best N     make N versions and keep the one that matches the picture best
+  --seed N     another number gives another guess at the hidden sides
+  make3d download           get or resume the AI model (15 GB, once)
+  make3d download --shape   only the shape part (7.4 GB)
+END
+}
+
+image="" flags=() detail=1024
+while (( $# )); do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    download) [[ ${2:-} == --shape ]] && part=--shape || part=""
+              pgrep -qf "$ROOT/download.py" && { print "Already downloading:"; tail -1 $ROOT/download.log; du -sh $WEIGHTS; exit 0 }
+              nohup caffeinate -i $PY -u $ROOT/download.py ${part:+$part} >$ROOT/download.log 2>&1 </dev/null &!
+              print "Downloading in the background. Run make3d download again to see progress."; exit 0 ;;
+    --fast) flags+=($1); detail=512 ;;
+    --ultra) detail=1536 ;;
+    --no-detail) detail=0 ;;
+    --no-color|--no-photo) flags+=($1) ;;
+    --seed|--best) [[ ${2:-} == <-> ]] || { print -u2 -- "$1 needs a number"; exit 2 }
+            flags+=($1 $2); shift ;;
+    -*) print -u2 -- "Unknown option: $1"; usage; exit 2 ;;
+    *) image=$1 ;;
+  esac
+  shift
+done
+
+if [[ ! -s $WEIGHTS/paint_unet.safetensors ]] && (( ! ${flags[(I)--no-color]} )); then
+  print "The colour model is not downloaded, so this makes the shape only."
+  flags+=(--no-color)
+fi
+needed=(config.json dit vae image_encoder)
+(( ${flags[(I)--no-color]} )) || needed+=(paint_unet paint_vae paint_dino paint_clip realesrgan_x4plus)
+for part in $needed; do
+  [[ $part == *.json ]] || part+=.safetensors
+  [[ -s $WEIGHTS/$part ]] || { print -u2 -- "The AI model is not fully downloaded yet ($part is missing). Run: make3d download"; exit 1 }
+done
+
+if (( detail )); then
+  carver=$ROOT/weights/direct3d-v3-1.1-mlx
+  sizes=($detail); (( detail == 1536 )) && sizes=(1024 1536)
+  for size in $sizes; do
+    [[ -s $carver/shape_transformers_$size.safetensors && -s $ROOT/weights/dinov3-vith16plus/model.safetensors ]] && continue
+    print "The fine detail model is not downloaded, so this skips that step."
+    detail=0; break
+  done
+  (( detail )) && flags+=(--detail $detail)
+fi
+
+if [[ -z $image ]]; then
+  image=$(osascript -e 'POSIX path of (choose file with prompt "Choose a picture to turn into 3D" of type {"public.image"})' 2>/dev/null) || exit 0
+fi
+[[ -f $image ]] || { print -u2 -- "No such picture: $image"; exit 1 }
+image=${image:A}
+
+name=${${image:t:r}//[^A-Za-z0-9_-]/_}
+job=$OUT/${name}_$(date +%Y%m%d_%H%M%S)
+mkdir -p $job || exit 1
+
+# One PNG for every input type, HEIC and WebP included.
+case ${image:e:l} in
+  png|jpg|jpeg|webp) source=$image ;;
+  *) source=$job/input.png
+     sips -s format png $image --out $source >/dev/null || { print -u2 -- "Cannot read this picture"; exit 1 } ;;
+esac
+
+$PY -u $ROOT/worker.py $job $source $flags >$job/worker.log 2>&1 &
+worker=$!
+caffeinate -i -w $worker &!  # no sleeping halfway through
+trap 'kill $worker 2>/dev/null' EXIT
+trap 'exit 130' INT TERM
+
+print "Working on ${image:t}. Files: $job"
+$BLENDER --factory-startup --window-maximized --python $ROOT/live.py -- $job $name $worker >$job/blender.log 2>&1
+# Closing Blender ends the job; the trap stops the worker if it is still running.
+[[ -f $job/$name.blend ]] && print "Saved: $job/$name.blend and model.glb"
+exit 0
