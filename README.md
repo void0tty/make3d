@@ -43,6 +43,8 @@ Download this repository (green **Code** button, **Download ZIP**), unpack it to
 
 Then drag a picture onto `make3d.cmd`, or double-click it to choose one. In a terminal, `make3d.cmd picture.jpg --fast` takes the options below.
 
+On RTX 50 cards, MLX has an [open bug](https://github.com/ml-explore/mlx/issues/4700) that can spoil results. An RTX 30 or 40 card is the safer bet for now.
+
 Different from the Mac: the background is removed by BiRefNet instead of Apple Vision, and people keep the painted face, because finding the face in the photo needs Apple Vision.
 
 ## Use
