@@ -22,7 +22,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($p in ".venv", "detail\.venv") {
-            uv pip uninstall --python "$p\Scripts\python.exe" mlx-cuda-12
+            uv pip uninstall --python "$p\Scripts\python.exe" mlx-cuda-13
             uv pip install --python "$p\Scripts\python.exe" --reinstall-package mlx mlx==0.33.0 mlx-cpu==0.33.0
           }
       - name: Checks

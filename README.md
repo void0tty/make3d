@@ -35,7 +35,7 @@ The setup and the parts that differ from the Mac are checked automatically on a 
 
 You need:
 
-- Windows 10 or 11, 64-bit, and an NVIDIA graphics card with a current driver. On a Mac the detail step alone uses up to 15 GB of memory, so expect to need a 16 GB card; with less, try `--no-detail`.
+- Windows 10 or 11, 64-bit, and an NVIDIA GTX 16 or RTX graphics card with a current driver (580 or newer). On a Mac the detail step alone uses up to 15 GB of memory, so expect to need a 16 GB card; with less, try `--no-detail`.
 - [Blender](https://www.blender.org/download/)
 - About 35 GB of free disk space
 
