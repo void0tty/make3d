@@ -15,9 +15,14 @@ jobs:
       - name: Run setup.cmd without the big models
         shell: cmd
         run: setup.cmd -Code
-      - name: The NVIDIA build of MLX loads
-        shell: cmd
-        run: .venv\Scripts\python.exe -c "import mlx.core as mx; print(mx.__version__, mx.default_device())"
+      - name: The NVIDIA build finds its libraries
+        shell: pwsh
+        run: |
+          # Without a driver MLX stops with "string pointer is null". A missing library would say "DLL load failed".
+          $out = (.venv\Scripts\python.exe -c "import mlx.core as mx; print('loaded', mx.default_device())" 2>&1 | Out-String)
+          Write-Host $out
+          if ($out -notmatch "loaded|string pointer is null") { exit 1 }
+          exit 0
       - name: Use the processor, there is no graphics card here
         shell: pwsh
         run: |
