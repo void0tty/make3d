@@ -43,11 +43,19 @@ assert overlap > 0.9
 worker.import_shape_pipeline()
 sys.path.insert(0, str(ROOT / "engine/hy3dpaint"))
 import textureGenPipeline_mlx
-from DifferentiableRenderer.mesh_render_mlx import rasterize_triangles
+worker.without_metal()
+from DifferentiableRenderer.mesh_render_mlx import MeshRenderMLX, rasterize_triangles
 corners = mx.array([[-1, -1, 0, 1], [1, -1, 0, 1], [0, 1, 0, 1]], mx.float32)
 hits, _ = rasterize_triangles(corners, mx.array([[0, 1, 2]], mx.int32), 64, 64, occlusion_truncation=1e-6)
 assert 0.4 < float((hits > 0).mean()) < 0.6
-print("shape and paint engines: imports, rasteriser")
+
+import trimesh
+from utils.uvwrap_utils import mesh_uv_wrap
+render = MeshRenderMLX(default_resolution=512, texture_size=512, bake_mode="back_sample", raster_mode="mlx")
+render.load_mesh(mesh=mesh_uv_wrap(trimesh.creation.icosphere(subdivisions=3)))
+normals = render.render_normal(20, 30, use_abs_coor=True, return_type="np")
+assert np.isfinite(normals).all() and np.ptp(normals) > 0.5
+print("shape and paint engines: imports, unwrapping, rendering")
 
 # worker_alive() in live.py, without Blender
 tree = ast.parse((ROOT / "live.py").read_text(encoding="utf-8"))

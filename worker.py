@@ -278,9 +278,19 @@ def press_detail(job):
 
 # ---------------------------------------------------------------- colour
 
+def without_metal():
+    """The engine's rasteriser needs a Mac; elsewhere, use ours."""
+    import mlx.core as mx
+    if not mx.metal.is_available():
+        from DifferentiableRenderer import mesh_render_mlx
+        from raster import rasterize_triangles
+        mesh_render_mlx.rasterize_triangles = rasterize_triangles
+
+
 def make_texture(job, shape_path, image, views, faces, span=(0.52, 0.94)):
     sys.path.insert(0, str(ENGINE / "hy3dpaint"))
     import textureGenPipeline_mlx as paint
+    without_metal()
     from utils.simplify_mesh_utils import mesh_simplify_trimesh
 
     def at(part):
